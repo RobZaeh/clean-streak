@@ -27,5 +27,8 @@ Mach regelmäßig ein Backup, denn gelöschte Browserdaten löschen auch den Ver
 Über GitHub Pages aufrufen und auf dem Handy über „Zum Home-Bildschirm“ wie eine App installieren.
 Alternativ `index.html` einfach lokal im Browser öffnen.
 
+## Entwicklung
+Die App besteht aus `index.html`, `style.css`, `storage.js` (Datenprüfung und Speicherung) und `app.js` (Bedienung und Berechnungen). Für Offline-Tests lokal mit `python3 -m http.server 8000 --bind 127.0.0.1` starten und http://127.0.0.1:8000 öffnen. Bei Änderungen an App-Dateien die Cache-Version in `sw.js` erhöhen und neue Dateien in `CORE` aufnehmen.
+
 ## Lizenz
 MIT. Schriften: Bricolage Grotesque, Atkinson Hyperlegible und JetBrains Mono unter der SIL Open Font License 1.1.

@@ -30,5 +30,17 @@ Alternativ `index.html` einfach lokal im Browser öffnen.
 ## Entwicklung
 Die App besteht aus `index.html`, `style.css`, `storage.js` (Datenprüfung und Speicherung) und `app.js` (Bedienung und Berechnungen). Für Offline-Tests lokal mit `python3 -m http.server 8000 --bind 127.0.0.1` starten und http://127.0.0.1:8000 öffnen. Bei Änderungen an App-Dateien die Cache-Version in `sw.js` erhöhen und neue Dateien in `CORE` aufnehmen.
 
+### Regressionstests
+
+Im Projektordner mit Python 3 und Playwright ausführen. Die Tests verwenden ein temporäres Verzeichnis, einen lokalen Server und ein separates Browserprofil.
+
+```sh
+python -m pip install "playwright>=1.48"
+python -m playwright install chromium
+python tests/regression.py
+```
+
+Die Tests prüfen unter anderem Eingabegrenzen, Altdaten, Tageswechsel, Speicherausfälle, Konflikte zwischen Tabs, Wiederherstellung und Offline-Updates.
+
 ## Lizenz
 MIT. Schriften: Bricolage Grotesque, Atkinson Hyperlegible und JetBrains Mono unter der SIL Open Font License 1.1.

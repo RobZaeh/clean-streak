@@ -39,7 +39,7 @@ function localInput(t){const d=new Date(t-new Date(t).getTimezoneOffset()*6e4);r
 const GRACE_DAYS=3;
 function dayStart(t){const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()}
 function deadline(h){const d=new Date(dayStart(Math.max(h.lastConfirm||0,h.start)));d.setDate(d.getDate()+GRACE_DAYS+1);return d.getTime()}
-function expireStreaks(){
+async function expireStreaks(){
   const now=Date.now();let hit=[];
   state.habits.forEach(h=>{
     if(h.requireCheckin===false||h.start>now)return;
@@ -47,7 +47,7 @@ function expireStreaks(){
     const end=Math.max(h.lastConfirm||h.start,h.start), ms=end-h.start;
     h.resets.push({at:h.start,ms,note:"Verfallen: "+GRACE_DAYS+" Tage ohne Check-in",auto:true});
     h.best=Math.max(h.best||0,ms);h.start=now;h.lastConfirm=now;hit.push(h.name)});
-  if(hit.length){if(!save())return false;setTimeout(()=>toast("Serie verfallen ("+hit.join(", ")+"): "+GRACE_DAYS+" Tage ohne Check-in. Dein Rekord bleibt."),300)}
+  if(hit.length){if(!await save())return false;setTimeout(()=>toast("Serie verfallen ("+hit.join(", ")+"): "+GRACE_DAYS+" Tage ohne Check-in. Dein Rekord bleibt."),300)}
   return hit.length>0}
 function rate(h){return (h.daysPerWeek??0)/7*(h.timesPerDay??0)} // Vorkommen pro Tag
 
@@ -108,7 +108,7 @@ function renderWizard(){
     body=`<p class="hint">Optional. Daraus rechnet die App aus, wie viel Zeit und Geld du zurückgewinnst.</p>
       <div class="row">
         <div class="field"><label class="lbl" for="wMin">Zeit pro Mal (Minuten)</label><input id="wMin" type="number" inputmode="decimal" min="0" step="1" value="${esc(w.minutes)}" placeholder="0"></div>
-        <div class="field"><label class="lbl" for="wCost">Kosten pro Mal (€)</label><input id="wCost" type="number" inputmode="decimal" min="0" step="0.1" value="${esc(w.cost)}" placeholder="0"></div>
+        <div class="field"><label class="lbl" for="wCost">Kosten pro Mal (€)</label><input id="wCost" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(w.cost)}" placeholder="0"></div>
       </div>`;
   }
   if(s==="why"){
@@ -138,11 +138,11 @@ function readWizInputs(){
   if(g("wWhy"))w.why=g("wWhy").value;
   if(g("wLabel"))w.label=g("wLabel").value;
 }
-function finishWizard(){
+async function finishWizard(){
   const w=ui.wiz,id=uid();
   state.habits.push({id,what:w.what,name:(w.label.trim()||w.what),why:w.why.trim(),start:w.start,
     daysPerWeek:w.daysPerWeek,timesPerDay:w.timesPerDay,minutes:+w.minutes||0,cost:+w.cost||0,checkins:[],resets:[],best:0,lastConfirm:Date.now(),requireCheckin:true});
-  state.active=id;if(!save())return;ui.wiz=null;render();toast("Angelegt. Ein Tag nach dem anderen.");
+  state.active=id;if(!await save())return;ui.wiz=null;render();toast("Angelegt. Ein Tag nach dem anderen.");
 }
 
 /* ---------- Fortschritt ---------- */
@@ -151,7 +151,7 @@ function renderTabs(){
   nav.innerHTML=state.habits.map(h=>`<button class="tab" role="tab" aria-selected="${h.id===cur()?.id}" data-id="${esc(h.id)}">${esc(h.name)}</button>`).join("");
   nav.hidden=state.habits.length<2||!!ui.wiz;
   document.getElementById("addBtn").hidden=!!ui.wiz||!state.habits.length;
-  document.getElementById("backupCard").hidden=readFailed;
+  document.getElementById("exportBtn").disabled=readFailed;
   document.getElementById("reminderCard").hidden=!!ui.wiz;
 }
 let renderedDay;
@@ -159,6 +159,11 @@ function render(){
   renderedDay=today();
   renderTabs();
   const main=document.getElementById("main");
+  if(readFailed){
+    main.replaceChildren();
+    document.getElementById("reminderCard").hidden=true;
+    return;
+  }
   if(!state.habits.length&&!ui.wiz){ui.wiz={step:0,q:"",what:"",custom:false,start:Date.now(),future:false,daysPerWeek:0,timesPerDay:0,minutes:"",cost:"",why:"",label:""};renderTabs()}
   if(ui.wiz){main.innerHTML=renderWizard();return}
   const h=cur(), now=Date.now(), ms=now-h.start, future=ms<0;
@@ -206,7 +211,7 @@ function render(){
       </div>
       <div class="row">
         <div class="field"><label class="lbl" for="eMin">Minuten / Mal</label><input id="eMin" type="number" min="0" value="${h.minutes||0}"></div>
-        <div class="field"><label class="lbl" for="eCost">€ / Mal</label><input id="eCost" type="number" min="0" step="0.1" value="${h.cost||0}"></div>
+        <div class="field"><label class="lbl" for="eCost">€ / Mal</label><input id="eCost" type="number" min="0" step="0.01" value="${h.cost||0}"></div>
       </div>
       <label class="check"><input type="checkbox" id="eReq" ${h.requireCheckin!==false?"checked":""}> Serie verfällt nach ${GRACE_DAYS} Tagen ohne Check-in</label>
       <div class="row"><button type="submit" class="btn-primary">Speichern</button><button type="button" data-act="cancel">Abbrechen</button></div>
@@ -223,7 +228,8 @@ function render(){
   tick();
   const f=document.getElementById("rNote");if(f)f.focus();
 }
-function tick(){
+async function tick(){
+  if(saving || readFailed)return;
   if(ui.wiz)return;const h=cur();if(!h)return;
   const clock=document.getElementById("clock");if(!clock)return;
   const ms=Date.now()-h.start;
@@ -231,7 +237,7 @@ function tick(){
   const hh=Math.floor(ms%DAY/36e5),mm=Math.floor(ms%36e5/6e4),ss=Math.floor(ms%6e4/1e3);
   clock.textContent=`+ ${String(hh).padStart(2,"0")}:${String(mm).padStart(2,"0")}:${String(ss).padStart(2,"0")} · seit ${fmtDate(h.start)}`;
   const el=document.getElementById("days");
-  if(Math.floor(Date.now()/6e4)!==tick.m){tick.m=Math.floor(Date.now()/6e4);if(expireStreaks())return render()}
+  if(Math.floor(Date.now()/6e4)!==tick.m){tick.m=Math.floor(Date.now()/6e4);if(await expireStreaks())return render()}
   if(!ui.confirm && (renderedDay!==today() || (el && +el.dataset.day!==Math.floor(ms/DAY)))) render();
 }
 setInterval(tick,1000);
@@ -247,9 +253,10 @@ document.addEventListener("input",e=>{
     const filled=[document.getElementById("wMin"),document.getElementById("wCost")].some(i=>i&&+i.value>0);
     document.querySelector('[data-act="wnext"]').textContent=filled?"Weiter":"Überspringen"}
 });
-document.addEventListener("click",e=>{
+document.addEventListener("click",async e=>{
+  if(saving || readFailed)return;
   const tab=e.target.closest(".tab");
-  if(tab){state.active=tab.dataset.id;ui.confirm=null;save();render();return}
+  if(tab){state.active=tab.dataset.id;ui.confirm=null;await save();render();return}
   const pick=e.target.closest("[data-pick]");
   if(pick){ui.wiz.what=pick.dataset.pick;ui.wiz.custom=false;render();return}
   const dpw=e.target.closest("[data-dpw]");
@@ -258,7 +265,9 @@ document.addEventListener("click",e=>{
   const w=ui.wiz;
   if(w){
     readWizInputs();
-    if(a==="wnext"){if(!wizValid(w))return;if(STEPS[w.step]==="start"&&!w.future&&w.start>Date.now())w.start=Date.now();
+    if(a==="wnext"){
+      if(STEPS[w.step]==="cost" && !["wMin","wCost"].every(id=>document.getElementById(id).reportValidity()))return;
+      if(!wizValid(w))return;if(STEPS[w.step]==="start"&&!w.future&&w.start>Date.now())w.start=Date.now();
       if(w.step===STEPS.length-1)return finishWizard();w.step++;render()}
     if(a==="wback"){if(w.step===0){if(state.habits.length){ui.wiz=null;render()}}else{w.step--;render()}}
     if(a==="togglefuture"){w.future=!w.future;w.start=w.future?Date.now()+DAY:Date.now();render()}
@@ -269,19 +278,19 @@ document.addEventListener("click",e=>{
     return;
   }
   const h=cur();
-  if(a==="checkin" && !h.checkins.includes(today())){h.checkins.push(today());h.lastConfirm=Date.now();if(!save())return;render();toast("Stark. Wieder ein Tag geschafft.")}
+  if(a==="checkin" && !h.checkins.includes(today())){h.checkins.push(today());h.lastConfirm=Date.now();if(!await save())return;render();toast("Stark. Wieder ein Tag geschafft.")}
   if(a==="relapse"){ui.confirm=ui.confirm==="relapse"?null:"relapse";render()}
   if(a==="edit"){ui.confirm=ui.confirm==="edit"?null:"edit";render()}
   if(a==="askdelete"){ui.confirm="delete";render()}
   if(a==="cancel"){ui.confirm=null;render()}
-  if(a==="delete"){state.habits=state.habits.filter(x=>x.id!==h.id);state.active=state.habits[0]?.id;if(!save())return;ui.confirm=null;render();toast("Gelöscht.")}
+  if(a==="delete"){state.habits=state.habits.filter(x=>x.id!==h.id);state.active=state.habits[0]?.id;if(!await save())return;ui.confirm=null;render();toast("Gelöscht.")}
 });
-document.addEventListener("submit",e=>{
-  e.preventDefault();const h=cur();const g=id=>document.getElementById(id);
+document.addEventListener("submit",async e=>{
+  e.preventDefault();if(saving || readFailed)return;const h=cur();const g=id=>document.getElementById(id);
   if(e.target.id==="relapseForm"){
     const now=Date.now(),ms=now-h.start;
     h.resets.push({at:h.start,ms,note:g("rNote").value.trim()});
-    h.best=Math.max(h.best||0,ms);h.start=now;h.lastConfirm=now;if(!save())return;ui.confirm=null;render();toast("Neu gestartet. Dein Rekord bleibt.");
+    h.best=Math.max(h.best||0,ms);h.start=now;h.lastConfirm=now;if(!await save())return;ui.confirm=null;render();toast("Neu gestartet. Dein Rekord bleibt.");
   }
   if(e.target.id==="editForm"){
     h.name=g("eName").value.trim()||h.name;h.why=g("eWhy").value.trim();
@@ -289,26 +298,28 @@ document.addEventListener("submit",e=>{
     h.daysPerWeek=Math.min(7,Math.max(0,+g("eDpw").value||0));h.timesPerDay=Math.max(0,+g("eTpd").value||0);
     h.minutes=Math.max(0,+g("eMin").value||0);h.cost=Math.max(0,+g("eCost").value||0);
     const req=g("eReq").checked;if(req&&h.requireCheckin===false)h.lastConfirm=Date.now();h.requireCheckin=req;
-    if(!save())return;ui.confirm=null;render();toast("Gespeichert.");
+    if(!await save())return;ui.confirm=null;render();toast("Gespeichert.");
   }
 });
-document.getElementById("addBtn").onclick=startWizard;
+document.getElementById("addBtn").onclick=()=>{if(!saving && !readFailed)startWizard()};
 document.getElementById("exportBtn").onclick=()=>{
+  if(saving || readFailed)return;
   const ta=document.getElementById("backupText");
   ta.value=btoa(unescape(encodeURIComponent(JSON.stringify(state))));
   const fb=()=>{ta.select();toast("Text markiert, bitte selbst kopieren.")};
   try{navigator.clipboard.writeText(ta.value).then(()=>toast("Backup kopiert."),fb)}catch(err){fb()}
 };
-document.getElementById("importBtn").onclick=()=>{
+document.getElementById("importBtn").onclick=async ()=>{
+  if(saving)return;
   const raw=document.getElementById("backupText").value.trim();
   let candidate;
   try {
-    candidate = validateState(JSON.parse(decodeURIComponent(escape(atob(raw)))));
+    candidate = validateState(JSON.parse(decodeURIComponent(escape(atob(raw)))), true);
   } catch {
     return toast("Backup ungültig. Bitte den kompletten Text einfügen.");
   }
   if (!confirm("Backup mit " + candidate.habits.length + " Gewohnheiten einspielen? Alle bisherigen Gewohnheiten und Verläufe werden ersetzt.")) return;
-  if (!save(candidate)) return;
+  if (!await save(candidate, true)) return;
   ui.wiz = null;
   ui.confirm = null;
   render();
@@ -352,8 +363,29 @@ document.getElementById("importBtn").onclick=()=>{
     toast("Kalenderdatei geladen. Öffne sie, um den Termin zu speichern.");
   };
 })();
-if (!readFailed && state.habits.length) {
-  if (!expireStreaks()) save();
+async function startApp() {
+  if (!readFailed && state.habits.length) {
+    // Nur migrierte Daten schreiben, damit die erste Check-in-Frist stabil bleibt.
+    if (!await expireStreaks() && saved !== baseline) await save();
+  }
+  render();
 }
-render();
-if("serviceWorker" in navigator) addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
+startApp();
+
+if ("serviceWorker" in navigator) addEventListener("load", async () => {
+  const worker = navigator.serviceWorker;
+  if (worker.controller) {
+    worker.addEventListener("controllerchange", () => {
+      document.getElementById("updateBtn").hidden = false;
+    });
+  }
+  document.getElementById("updateBtn").onclick = () => location.reload();
+  try {
+    const registration = await worker.register("sw.js", {updateViaCache:"none"});
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && navigator.onLine) registration.update().catch(()=>{});
+    });
+  } catch {
+    toast("Offline-Modus konnte nicht eingerichtet werden.");
+  }
+});

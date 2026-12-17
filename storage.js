@@ -4,7 +4,7 @@ const warning = document.getElementById("storageWarning");
 let readFailed = false;
 let saved;
 
-function validateState(data) {
+function validateState(data, repair = false) {
   function check(condition) {
     if (!condition) throw new Error("Ungültige Backup-Daten");
   }
@@ -32,6 +32,7 @@ function validateState(data) {
     h.resets ??= [];
     for (const key of ["best", "daysPerWeek", "timesPerDay", "minutes", "cost"]) {
       h[key] ??= 0;
+      if (repair && ["minutes", "cost"].includes(key) && Number.isFinite(h[key]) && h[key] < 0) h[key] = 0;
       check(nonnegative(h[key]));
     }
     check(h.daysPerWeek <= 7 && typeof h.what === "string" && typeof h.why === "string");
@@ -51,37 +52,83 @@ function showWarning(message) {
   warning.hidden = false;
 }
 
+let baseline;
+let saving = false;
+
 function load() {
   const empty = {active:null, habits:[]};
   saved = JSON.stringify(empty);
+  readFailed = false;
+  baseline = undefined;
   try {
-    const raw = localStorage.getItem(KEY);
-    if (raw === null) return empty;
-    const data = validateState(JSON.parse(raw));
+    baseline = localStorage.getItem(KEY);
+    if (baseline === null) return empty;
+    const data = validateState(JSON.parse(baseline), true);
     saved = JSON.stringify(data);
     return data;
   } catch {
     readFailed = true;
-    showWarning("Daten nicht lesbar. Speichern ist zum Schutz deiner Daten gesperrt. Prüfe den Browserspeicher und lade die Seite neu.");
+    showWarning("Daten nicht lesbar. Prüfe den Browserspeicher oder stelle unten ein Backup wieder her.");
     return empty;
   }
 }
 
-function save(candidate = state) {
+function refreshState() {
+  warning.hidden = true;
+  state = load();
+  ui = {confirm:null, wiz:null};
+  render();
+}
+
+function syncTabs() {
+  if (saving) return;
   try {
-    if (readFailed) {
+    if (localStorage.getItem(KEY) === baseline) return;
+  } catch {
+    showWarning("Speicher nicht erreichbar. Bitte prüfe die Browser-Einstellungen.");
+    return;
+  }
+  if (ui.confirm || (ui.wiz && (state.habits.length || ui.wiz.step || ui.wiz.what || ui.wiz.q))) {
+    showWarning("Änderung in einem anderen Tab. Bitte kopiere deine Eingaben und lade die Seite neu.");
+    return;
+  }
+  refreshState();
+}
+
+window.addEventListener("storage", event => {
+  if (event.key === KEY || event.key === null) syncTabs();
+});
+window.addEventListener("focus", syncTabs);
+
+async function save(candidate = state, restore = false) {
+  if (saving) return false;
+  saving = true;
+  function commit() {
+    if (localStorage.getItem(KEY) !== baseline) {
+      refreshState();
+      if (!readFailed) showWarning("Ein anderer Tab hat den Stand geändert. Deine Eingabe wurde nicht gespeichert. Bitte erneut versuchen.");
+      return false;
+    }
+    const raw = JSON.stringify(validateState(candidate));
+    if (raw !== baseline) localStorage.setItem(KEY, raw);
+    baseline = saved = raw;
+    state = candidate;
+    readFailed = false;
+    warning.hidden = true;
+    return true;
+  }
+  try {
+    if (readFailed && !restore) {
       state = JSON.parse(saved);
       return false;
     }
-    const raw = JSON.stringify(candidate);
-    localStorage.setItem(KEY, raw);
-    saved = raw;
-    state = candidate;
-    warning.hidden = true;
-    return true;
+    // Prüfung und Schreiben über alle Tabs hinweg serialisieren.
+    return navigator.locks ? await navigator.locks.request(KEY, commit) : commit();
   } catch {
     state = JSON.parse(saved);
-    showWarning("Änderung nicht gespeichert. Prüfe den freien Speicher und die Browser-Einstellungen und versuche es erneut.");
+    showWarning("Änderung nicht gespeichert. Prüfe die Eingaben, den freien Speicher und die Browser-Einstellungen.");
     return false;
+  } finally {
+    saving = false;
   }
 }

@@ -1,5 +1,5 @@
 // Bei Änderungen an App-Dateien die Version erhöhen.
-const CACHE = "clean-streak-v6";
+const CACHE = "clean-streak-v7";
 const CORE = [
   "./index.html", "./style.css", "./storage.js", "./app.js", "./manifest.webmanifest",
   "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png", "./icon.svg",
@@ -8,7 +8,7 @@ const CORE = [
 ];
 
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(CORE.map(path => new Request(path, {cache:"reload"})))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", event => {
